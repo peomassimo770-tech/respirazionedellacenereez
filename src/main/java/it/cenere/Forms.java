@@ -23,9 +23,9 @@ import java.util.function.IntConsumer;
 
 final class Forms {
     static final String[] NAMES = {"Velo di Fuliggine", "Brace Dormiente", "Pioggia Grigia", "Vento del Cratere",
-            "Coltre Soffocante", "Scia di Cenere", "Danza del Pulviscolo", "Eruzione Silente",
+            "Cupola di Cenere", "Scia di Cenere", "Danza del Pulviscolo", "Eruzione Silente",
             "Tempesta di Cenere", "Nube di Cenere"};
-    static final int[] COOLDOWNS = {60, 100, 80, 100, 140, 400, 120, 100, 500, 600};
+    static final int[] COOLDOWNS = {60, 100, 80, 100, 240, 400, 120, 100, 500, 600};
     private static final Set<UUID> GUARD = new HashSet<>();
 
     static void cast(ServerPlayer p, int form) {
@@ -34,7 +34,7 @@ final class Forms {
             case 1 -> brace(p);
             case 2 -> pioggia(p);
             case 3 -> vento(p);
-            case 4 -> coltre(p);
+            case 4 -> cupola(p);
             case 5 -> scia(p);
             case 6 -> danza(p);
             case 7 -> eruzione(p);
@@ -171,19 +171,49 @@ final class Forms {
         });
     }
 
-    private static void coltre(ServerPlayer p) {
-        effect(p, MobEffects.INVISIBILITY, 60, 0);
-        repeat(p, 8, 5, i -> {
+    private static void cupola(ServerPlayer p) {
+        LivingEntity t = aim(p, 20);
+        if (t == null) { p.getCooldowns().removeCooldown(CenereMod.KATANA); return; }
+        Vec3 alto = t.position().add(0, 5, 0);
+        Fx.sound(p.serverLevel(), chest(t), SoundEvents.FIRECHARGE_USE, 1.2f, 0.5f);
+        p.swing(InteractionHand.MAIN_HAND, true);
+        repeat(p, 75, 1, i -> {
+            if (!t.isAlive()) return;
             ServerLevel l = p.serverLevel();
-            double a = i * 2.4;
-            Vec3 dir = new Vec3(Math.cos(a), 0, Math.sin(a));
-            p.swing(InteractionHand.MAIN_HAND, true);
-            Fx.arc(l, chest(p), dir, 3.5, (i % 3 - 1) * 0.35, 4.5);
-            Fx.put(l, ParticleTypes.CAMPFIRE_COSY_SMOKE, chest(p), 12, 1.8, 0.01);
-            Fx.put(l, CenereMod.ASH, chest(p), 50, 2.5, 0.02);
-            for (LivingEntity t : around(p, p.position(), 4.5)) {
-                effect(t, MobEffects.BLINDNESS, 60, 0);
-                if (i % 2 == 0) hit(p, t, 4);
+            Vec3 c = t.position().add(0, t.getBbHeight() / 2, 0);
+            // 1) le scie partono da te e raggiungono il bersaglio
+            if (i < 15) {
+                for (int k = 0; k < 3; k++) {
+                    double q = i / 15.0, a = q * 6 + k * 2.1;
+                    Vec3 at = chest(p).lerp(c, q).add(Math.cos(a) * (1 - q), Math.sin(a) * (1 - q), Math.sin(a) * (1 - q));
+                    Fx.line(l, chest(p).lerp(c, Math.max(0, q - 0.15)), at);
+                }
+                return;
+            }
+            // 2) lo portano in alto e lo tengono fermo
+            t.setDeltaMovement(alto.subtract(t.position()).scale(0.25));
+            t.hurtMarked = true;
+            t.fallDistance = 0;
+            Fx.vortex(l, t.position().subtract(0, 1, 0), 0.7, 2.5, i * 0.8);
+            Fx.line(l, new Vec3(c.x, alto.y - 5, c.z), c);
+            // 3) la cupola si chiude dal basso verso l'alto
+            if (i >= 30) {
+                double fin = Math.min(1, (i - 30) / 30.0);
+                for (int k = 0; k < 90; k++) {
+                    double y = -1 + 2 * fin * p.getRandom().nextDouble();
+                    double a = p.getRandom().nextDouble() * Math.PI * 2, r = Math.sqrt(1 - y * y);
+                    Vec3 at = c.add(new Vec3(Math.cos(a) * r, y, Math.sin(a) * r).scale(2.4));
+                    Fx.put(l, CenereMod.ASH, at, 1, 0.05, 0);
+                    if (k % 6 == 0) Fx.put(l, ParticleTypes.LARGE_SMOKE, at, 1, 0.05, 0);
+                    if (k % 9 == 0) Fx.put(l, CenereMod.EMBER, at, 1, 0.02, 0);
+                }
+            }
+            // 4) esplosione
+            if (i == 74) {
+                Fx.burst(l, c);
+                Fx.put(l, ParticleTypes.EXPLOSION_EMITTER, c, 1, 0, 0);
+                Fx.sound(l, c, SoundEvents.GENERIC_EXPLODE.value(), 1.4f, 0.7f);
+                hit(p, t, 24);
             }
         });
     }
