@@ -1,0 +1,294 @@
+package it.cenere;
+
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.core.Holder;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.*;
+import java.util.function.IntConsumer;
+
+final class Forms {
+    static final String[] NAMES = {"Velo di Fuliggine", "Brace Dormiente", "Pioggia Grigia", "Vento del Cratere",
+            "Coltre Soffocante", "Tizzone Ardente", "Danza del Pulviscolo", "Eruzione Silente",
+            "Crepuscolo del Vulcano", "Tempesta di Cenere"};
+    static final int[] COOLDOWNS = {60, 100, 80, 100, 140, 120, 120, 100, 200, 500};
+    private static final Set<UUID> GUARD = new HashSet<>();
+
+    static void cast(ServerPlayer p, int form) {
+        switch (form) {
+            case 0 -> velo(p);
+            case 1 -> brace(p);
+            case 2 -> pioggia(p);
+            case 3 -> vento(p);
+            case 4 -> coltre(p);
+            case 5 -> tizzone(p);
+            case 6 -> danza(p);
+            case 7 -> eruzione(p);
+            case 8 -> crepuscolo(p);
+            default -> tempesta(p);
+        }
+    }
+
+    // ---- utilità ----
+    private static Vec3 chest(LivingEntity e) { return e.position().add(0, e.getBbHeight() * 0.65, 0); }
+
+    private static List<LivingEntity> around(ServerPlayer p, Vec3 c, double r) {
+        return p.serverLevel().getEntitiesOfClass(LivingEntity.class,
+                new net.minecraft.world.phys.AABB(c, c).inflate(r),
+                e -> e != p && e.isAlive() && !(e instanceof ArmorStand) && !e.isAlliedTo(p));
+    }
+
+    private static LivingEntity aim(ServerPlayer p, double range) {
+        Vec3 eye = p.getEyePosition(), look = p.getLookAngle();
+        return around(p, p.position(), range).stream()
+                .filter(e -> chest(e).subtract(eye).normalize().dot(look) > 0.8 && p.hasLineOfSight(e))
+                .min(Comparator.comparingDouble(p::distanceToSqr)).orElse(null);
+    }
+
+    private static void hit(ServerPlayer p, LivingEntity t, float damage) {
+        t.invulnerableTime = 0;
+        t.hurt(p.damageSources().playerAttack(p), damage);
+        t.igniteForSeconds(3);
+        Fx.put(p.serverLevel(), CenereMod.EMBER, chest(t), 10, 0.2, 0.2);
+    }
+
+    private static void effect(LivingEntity e, Holder<MobEffect> type, int ticks, int level) {
+        e.addEffect(new MobEffectInstance(type, ticks, level, false, false));
+    }
+
+    /** Ripete un'azione finché il giocatore è vivo. */
+    private static void repeat(ServerPlayer p, int times, int gap, IntConsumer action) {
+        for (int i = 0; i < times; i++) {
+            int step = i;
+            Tasks.later(1 + i * gap, () -> { if (p.isAlive() && !p.hasDisconnected()) action.accept(step); });
+        }
+    }
+
+    private static boolean tp(ServerPlayer p, Vec3 to) {
+        if (!p.serverLevel().noCollision(p, p.getBoundingBox().move(to.subtract(p.position())))) return false;
+        p.teleportTo(to.x, to.y, to.z);
+        return true;
+    }
+
+    private static void push(ServerPlayer p, Vec3 velocity) {
+        p.setDeltaMovement(velocity);
+        p.hurtMarked = true;
+    }
+
+    // ---- le dieci forme ----
+    private static void velo(ServerPlayer p) {
+        ServerLevel l = p.serverLevel();
+        LivingEntity t = aim(p, 14);
+        Vec3 from = chest(p);
+        effect(p, MobEffects.INVISIBILITY, 20, 0);
+        Fx.burst(l, from);
+        if (t == null) { push(p, p.getLookAngle().scale(1.8)); return; }
+        Vec3 behind = t.position().subtract(Vec3.directionFromRotation(0, t.getYRot()).scale(1.4));
+        if (!tp(p, behind)) tp(p, t.position().add(0, t.getBbHeight(), 0));
+        p.lookAt(EntityAnchorArgument.Anchor.EYES, chest(t));
+        Fx.line(l, from, chest(p));
+        repeat(p, 1, 1, i -> Tasks.later(4, () -> {
+            p.swing(InteractionHand.MAIN_HAND, true);
+            Fx.arc(l, chest(t), p.getLookAngle(), 1.6, 0.75, 3.2);
+            hit(p, t, 16);
+        }));
+    }
+
+    private static void brace(ServerPlayer p) {
+        GUARD.add(p.getUUID());
+        effect(p, MobEffects.MOVEMENT_SLOWDOWN, 40, 6);
+        repeat(p, 20, 2, i -> {
+            if (GUARD.contains(p.getUUID())) {
+                Fx.ring(p.serverLevel(), p.position().add(0, 0.1 + (i % 5) * 0.15, 0), 1.1, CenereMod.EMBER);
+            }
+        });
+        Tasks.later(42, () -> GUARD.remove(p.getUUID()));
+    }
+
+    /** true = danno annullato e contrattacco. */
+    static boolean tryCounter(LivingEntity victim, DamageSource source) {
+        if (!(victim instanceof ServerPlayer p) || !(source.getEntity() instanceof LivingEntity attacker)
+                || attacker == p || !GUARD.remove(p.getUUID())) return false;
+        Tasks.later(1, () -> {
+            ServerLevel l = p.serverLevel();
+            p.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            p.swing(InteractionHand.MAIN_HAND, true);
+            Fx.sound(l, chest(p), SoundEvents.ANVIL_LAND, 0.6f, 1.8f);
+            Fx.burst(l, chest(attacker));
+            Fx.arc(l, chest(p), attacker.position().subtract(p.position()), 2.2, 0.2, 4.0);
+            if (p.distanceToSqr(attacker) < 36) {
+                hit(p, attacker, 18);
+                attacker.knockback(1.5, p.getX() - attacker.getX(), p.getZ() - attacker.getZ());
+            }
+        });
+        return true;
+    }
+
+    private static void pioggia(ServerPlayer p) {
+        repeat(p, 10, 2, i -> {
+            ServerLevel l = p.serverLevel();
+            Vec3 c = chest(p).add(p.getLookAngle().scale(1.2));
+            p.swing(InteractionHand.MAIN_HAND, true);
+            Fx.arc(l, c, p.getLookAngle(), 1.5 + (i % 3) * 0.25, i % 2 == 0 ? 0.8 : -0.8, 2.6);
+            Fx.put(l, CenereMod.ASH, c, 15, 0.8, 0.02);
+            for (LivingEntity t : around(p, c.add(p.getLookAngle()), 2.2)) {
+                hit(p, t, 3);
+                effect(t, MobEffects.WEAKNESS, 80, 1);
+                t.stopUsingItem();
+            }
+        });
+    }
+
+    private static void vento(ServerPlayer p) {
+        Vec3 dir = p.getLookAngle().multiply(1, 0.2, 1).normalize();
+        Set<LivingEntity> done = new HashSet<>();
+        Fx.sound(p.serverLevel(), chest(p), SoundEvents.FIRECHARGE_USE, 1.4f, 0.6f);
+        repeat(p, 12, 1, i -> {
+            push(p, dir.scale(1.3));
+            p.fallDistance = 0;
+            Fx.vortex(p.serverLevel(), p.position(), 0.8, 2.0, i * 1.1);
+            for (LivingEntity t : around(p, chest(p), 2.3)) {
+                if (done.add(t)) {
+                    hit(p, t, 13);
+                    t.setDeltaMovement(t.getDeltaMovement().add(0, 0.6, 0));
+                    t.hurtMarked = true;
+                }
+            }
+        });
+    }
+
+    private static void coltre(ServerPlayer p) {
+        effect(p, MobEffects.INVISIBILITY, 60, 0);
+        repeat(p, 8, 5, i -> {
+            ServerLevel l = p.serverLevel();
+            double a = i * 2.4;
+            Vec3 dir = new Vec3(Math.cos(a), 0, Math.sin(a));
+            p.swing(InteractionHand.MAIN_HAND, true);
+            Fx.arc(l, chest(p), dir, 3.5, (i % 3 - 1) * 0.35, 4.5);
+            Fx.put(l, ParticleTypes.CAMPFIRE_COSY_SMOKE, chest(p), 12, 1.8, 0.01);
+            Fx.put(l, CenereMod.ASH, chest(p), 50, 2.5, 0.02);
+            for (LivingEntity t : around(p, p.position(), 4.5)) {
+                effect(t, MobEffects.BLINDNESS, 60, 0);
+                if (i % 2 == 0) hit(p, t, 4);
+            }
+        });
+    }
+
+    private static void tizzone(ServerPlayer p) {
+        ServerLevel l = p.serverLevel();
+        repeat(p, 8, 1, i -> Fx.put(l, CenereMod.EMBER, chest(p).add(0, 1, 0), 8, 0.2, 0.05));
+        Tasks.later(12, () -> {
+            if (!p.isAlive()) return;
+            p.swing(InteractionHand.MAIN_HAND, true);
+            Vec3 c = chest(p), f = p.getLookAngle().multiply(1, 0, 1).normalize();
+            for (int k = 0; k < 3; k++) Fx.arc(l, c, f, 2.4 + k * 0.2, Math.PI / 2, 3.4);
+            Vec3 impact = p.position().add(f.scale(2.5));
+            Fx.burst(l, impact.add(0, 0.3, 0));
+            Fx.ring(l, impact.add(0, 0.1, 0), 1.5, ParticleTypes.FLAME);
+            Fx.ring(l, impact.add(0, 0.1, 0), 2.6, CenereMod.EMBER);
+            Fx.sound(l, impact, SoundEvents.GENERIC_EXPLODE.value(), 0.8f, 0.8f);
+            for (LivingEntity t : around(p, impact, 2.5)) {
+                hit(p, t, 22);
+                t.igniteForSeconds(8);
+            }
+        });
+    }
+
+    private static void danza(ServerPlayer p) {
+        effect(p, MobEffects.DAMAGE_RESISTANCE, 50, 3);
+        repeat(p, 7, 6, i -> {
+            ServerLevel l = p.serverLevel();
+            Vec3 from = chest(p);
+            Vec3 f = Vec3.directionFromRotation(0, p.getYRot());
+            double side = i % 2 == 0 ? 1 : -1;
+            Vec3 to = p.position().add(new Vec3(-f.z, 0, f.x).scale(side * (2 + p.getRandom().nextDouble())))
+                    .add(f.scale(p.getRandom().nextDouble() * 2 - 0.8));
+            Fx.put(l, CenereMod.ASH, from, 30, 0.4, 0.02);
+            if (tp(p, to)) Fx.line(l, from, chest(p));
+            for (LivingEntity t : around(p, chest(p), 2.5)) hit(p, t, 4);
+        });
+    }
+
+    private static void eruzione(ServerPlayer p) {
+        ServerLevel l = p.serverLevel();
+        // un istante di quiete, poi l'estrazione
+        Fx.put(l, CenereMod.EMBER, p.position().add(0, 0.8, 0), 6, 0.2, 0.01);
+        Tasks.later(8, () -> {
+            if (!p.isAlive()) return;
+            Vec3 f = p.getLookAngle().multiply(1, 0, 1).normalize();
+            push(p, f.scale(1.1));
+            p.swing(InteractionHand.MAIN_HAND, true);
+            Vec3 c = chest(p).add(f);
+            Fx.arc(l, c, f.add(0, 0.3, 0), 2.6, Math.PI / 2, 3.8);
+            Fx.vortex(l, p.position().add(f.scale(2)), 0.5, 4, 0);
+            Fx.sound(l, c, SoundEvents.BLAZE_SHOOT, 1.2f, 0.7f);
+            for (LivingEntity t : around(p, c.add(f), 2.8)) {
+                hit(p, t, 15);
+                t.setDeltaMovement(0, 1.1, 0);
+                t.hurtMarked = true;
+            }
+        });
+    }
+
+    private static void crepuscolo(ServerPlayer p) {
+        LivingEntity t = aim(p, 6);
+        if (t == null) { p.getCooldowns().removeCooldown(CenereMod.KATANA); return; }
+        repeat(p, 9, 3, i -> {
+            if (!t.isAlive() || p.distanceToSqr(t) > 64) return;
+            ServerLevel l = p.serverLevel();
+            p.swing(InteractionHand.MAIN_HAND, true);
+            Fx.arc(l, chest(t), p.getLookAngle(), 1.3 + i * 0.08, 0.6, 2.8);
+            effect(t, MobEffects.MOVEMENT_SLOWDOWN, 10, 5);
+            hit(p, t, i == 8 ? 10 : 2.5f);
+            if (i == 8) {
+                Fx.burst(l, chest(t));
+                Fx.sound(l, chest(t), SoundEvents.ANVIL_LAND, 1f, 1.4f);
+                t.getMainHandItem().hurtAndBreak(120, t, EquipmentSlot.MAINHAND);
+                if (t instanceof Player other) {
+                    other.getCooldowns().addCooldown(Items.SHIELD, 160);
+                    other.stopUsingItem();
+                }
+            }
+        });
+    }
+
+    private static void tempesta(ServerPlayer p) {
+        effect(p, MobEffects.DAMAGE_RESISTANCE, 80, 2);
+        effect(p, MobEffects.FIRE_RESISTANCE, 100, 0);
+        effect(p, MobEffects.MOVEMENT_SPEED, 80, 2);
+        Fx.sound(p.serverLevel(), chest(p), SoundEvents.WITHER_SHOOT, 1f, 0.5f);
+        repeat(p, 30, 2, i -> {
+            ServerLevel l = p.serverLevel();
+            double a = i * 2.1;
+            Fx.vortex(l, p.position(), 2.5, 3.5, i * 0.7);
+            Fx.arc(l, chest(p), new Vec3(Math.cos(a), Math.sin(i) * 0.3, Math.sin(a)), 3 + (i % 3), Math.sin(i * 1.7), 3.6);
+            Fx.ring(l, p.position().add(0, 0.15, 0), 1 + (i % 10) * 0.7, CenereMod.EMBER);
+            if (i % 4 == 0) {
+                p.swing(InteractionHand.MAIN_HAND, true);
+                for (LivingEntity t : around(p, p.position(), 7)) hit(p, t, 5);
+            }
+            if (i == 29) {
+                Fx.burst(l, chest(p));
+                Fx.sound(l, chest(p), SoundEvents.GENERIC_EXPLODE.value(), 1.2f, 0.6f);
+                for (LivingEntity t : around(p, p.position(), 8)) {
+                    hit(p, t, 12);
+                    t.knockback(2, p.getX() - t.getX(), p.getZ() - t.getZ());
+                }
+            }
+        });
+    }
+}
