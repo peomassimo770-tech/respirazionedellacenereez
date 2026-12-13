@@ -24,8 +24,8 @@ import java.util.function.IntConsumer;
 final class Forms {
     static final String[] NAMES = {"Velo di Fuliggine", "Brace Dormiente", "Pioggia Grigia", "Vento del Cratere",
             "Coltre Soffocante", "Tizzone Ardente", "Danza del Pulviscolo", "Eruzione Silente",
-            "Crepuscolo del Vulcano", "Tempesta di Cenere"};
-    static final int[] COOLDOWNS = {60, 100, 80, 100, 140, 120, 120, 100, 200, 500};
+            "Tempesta di Cenere", "Nube di Cenere"};
+    static final int[] COOLDOWNS = {60, 100, 80, 100, 140, 120, 120, 100, 500, 600};
     private static final Set<UUID> GUARD = new HashSet<>();
 
     static void cast(ServerPlayer p, int form) {
@@ -38,8 +38,8 @@ final class Forms {
             case 5 -> tizzone(p);
             case 6 -> danza(p);
             case 7 -> eruzione(p);
-            case 8 -> crepuscolo(p);
-            default -> tempesta(p);
+            case 8 -> tempesta(p);
+            default -> nube(p);
         }
     }
 
@@ -244,28 +244,6 @@ final class Forms {
         });
     }
 
-    private static void crepuscolo(ServerPlayer p) {
-        LivingEntity t = aim(p, 6);
-        if (t == null) { p.getCooldowns().removeCooldown(CenereMod.KATANA); return; }
-        repeat(p, 9, 3, i -> {
-            if (!t.isAlive() || p.distanceToSqr(t) > 64) return;
-            ServerLevel l = p.serverLevel();
-            p.swing(InteractionHand.MAIN_HAND, true);
-            Fx.arc(l, chest(t), p.getLookAngle(), 1.3 + i * 0.08, 0.6, 2.8);
-            effect(t, MobEffects.MOVEMENT_SLOWDOWN, 10, 5);
-            hit(p, t, i == 8 ? 10 : 2.5f);
-            if (i == 8) {
-                Fx.burst(l, chest(t));
-                Fx.sound(l, chest(t), SoundEvents.ANVIL_LAND, 1f, 1.4f);
-                t.getMainHandItem().hurtAndBreak(120, t, EquipmentSlot.MAINHAND);
-                if (t instanceof Player other) {
-                    other.getCooldowns().addCooldown(Items.SHIELD, 160);
-                    other.stopUsingItem();
-                }
-            }
-        });
-    }
-
     private static void tempesta(ServerPlayer p) {
         effect(p, MobEffects.DAMAGE_RESISTANCE, 80, 2);
         effect(p, MobEffects.FIRE_RESISTANCE, 100, 0);
@@ -287,6 +265,32 @@ final class Forms {
                 for (LivingEntity t : around(p, p.position(), 8)) {
                     hit(p, t, 12);
                     t.knockback(2, p.getX() - t.getX(), p.getZ() - t.getZ());
+                }
+            }
+        });
+    }
+
+    private static void nube(ServerPlayer p) {
+        double raggio = 12;
+        Fx.sound(p.serverLevel(), chest(p), SoundEvents.FIRECHARGE_USE, 1.5f, 0.4f);
+        // 12 secondi: la nube ti segue
+        repeat(p, 120, 2, i -> {
+            ServerLevel l = p.serverLevel();
+            double r = Math.min(raggio, 2 + i);
+            for (int k = 0; k < 45; k++) {
+                double a = p.getRandom().nextDouble() * Math.PI * 2;
+                double d = Math.sqrt(p.getRandom().nextDouble()) * r;
+                Vec3 at = p.position().add(Math.cos(a) * d, 0.2 + p.getRandom().nextDouble() * 3, Math.sin(a) * d);
+                Fx.put(l, CenereMod.ASH, at, 2, 0.4, 0.01);
+                if (k % 3 == 0) Fx.put(l, ParticleTypes.LARGE_SMOKE, at, 1, 0.5, 0.01);
+                if (k % 9 == 0) Fx.put(l, CenereMod.EMBER, at, 1, 0.3, 0.02);
+            }
+            Fx.ring(l, p.position().add(0, 0.2, 0), r, CenereMod.EMBER);
+            if (i % 10 == 0) {
+                for (LivingEntity t : around(p, p.position(), r)) {
+                    if (t.distanceToSqr(p) > r * r) continue;
+                    t.hurt(p.damageSources().inFire(), 4);
+                    t.igniteForSeconds(4);
                 }
             }
         });
