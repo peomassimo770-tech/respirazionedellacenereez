@@ -179,8 +179,9 @@ final class Forms {
         effect(p, MobEffects.DAMAGE_RESISTANCE, 190, 2);
         Fx.sound(p.serverLevel(), chest(t), SoundEvents.FIRECHARGE_USE, 1.2f, 0.5f);
         p.swing(InteractionHand.MAIN_HAND, true);
-        double[] angolo = {0};
-        repeat(p, 170, 1, i -> {
+        double a0 = Math.atan2(p.getZ() - t.getZ(), p.getX() - t.getX());
+        double d0 = Math.max(2, Math.sqrt(p.distanceToSqr(t)));
+        repeat(p, 135, 1, i -> {
             p.fallDistance = 0;
             if (!t.isAlive()) return;
             ServerLevel l = p.serverLevel();
@@ -212,40 +213,20 @@ final class Forms {
                     if (k % 9 == 0) Fx.put(l, CenereMod.EMBER, at, 1, 0.02, 0);
                 }
             }
-            // 4) corri fino a poca distanza, le ceneri ti sollevano, poi giri e colpisci
-            Vec3 verso = new Vec3(partenza.x - c.x, 0, partenza.z - c.z);
-            verso = verso.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : verso.normalize();
-            if (i >= 60 && i < 90) {
-                Vec3 meta = new Vec3(c.x + verso.x * 4.5, p.getY(), c.z + verso.z * 4.5);
-                Vec3 manca = meta.subtract(p.position());
-                if (manca.horizontalDistance() > 0.4 && verso.dot(manca) < 0) {
-                    Vec3 passo = manca.normalize().scale(Math.min(0.75, manca.length() / (90 - i) * 1.6));
-                    boolean ostacolo = !l.noCollision(p, p.getBoundingBox().move(passo.x, 0.05, passo.z));
-                    p.setSprinting(true);
-                    p.lookAt(EntityAnchorArgument.Anchor.EYES, new Vec3(c.x, p.getEyeY(), c.z));
-                    push(p, new Vec3(passo.x, ostacolo ? 0.45 : p.onGround() ? -0.08 : -0.3, passo.z));
-                    Fx.put(l, CenereMod.ASH, p.position().add(0, 0.1, 0), 10, 0.3, 0.02);
-                    if (i % 3 == 0) Fx.sound(l, p.position(), SoundEvents.SAND_STEP, 1f, 0.8f);
-                }
-            } else if (i >= 90 && i < 108) {
-                p.setSprinting(false);
-                Vec3 meta = c.add(verso.x * 3.3, -1, verso.z * 3.3);
-                p.lookAt(EntityAnchorArgument.Anchor.EYES, c);
-                push(p, meta.subtract(p.position()).scale(0.22));
-                double altezza = Math.max(0.2, p.getY() - partenza.y);
-                Fx.vortex(l, new Vec3(p.getX(), p.getY() - altezza, p.getZ()), 0.3, altezza, i * 0.9);
-                Fx.put(l, CenereMod.ASH, p.position(), 25, 0.3, 0.02);
-                Fx.put(l, CenereMod.EMBER, p.position(), 4, 0.2, 0.02);
-            } else if (i >= 108) {
-                int j = i - 108;
-                double a = Math.atan2(verso.z, verso.x) + j * 0.17;
-                // l'angolo di partenza resta quello da cui sei salito
-                if (j == 0) angolo[0] = a;
-                a = angolo[0] + j * 0.17;
-                Vec3 pos = c.add(Math.cos(a) * 3.3, -1 + Math.sin(j * 0.34) * 0.8, Math.sin(a) * 3.3);
-                p.lookAt(EntityAnchorArgument.Anchor.EYES, c);
-                push(p, pos.subtract(p.position()).scale(0.6));
-                Fx.put(l, CenereMod.ASH, p.position(), 8, 0.25, 0.01);
+            // 4) sali a spirale insieme al bersaglio, poi continua a girare e colpisci
+            double giro = a0 + (i - 15) * 0.17;
+            double salita = Math.min(1, (i - 15) / 55.0);
+            double raggio = d0 + (3.3 - d0) * Math.min(1, (i - 15) / 30.0);
+            double quota = partenza.y + (c.y - 1 - partenza.y) * salita + (i >= 75 ? Math.sin((i - 75) * 0.34) * 0.8 : 0);
+            Vec3 pos = new Vec3(c.x + Math.cos(giro) * raggio, quota, c.z + Math.sin(giro) * raggio);
+            Vec3 spinta = pos.subtract(p.position()).scale(0.6);
+            if (spinta.length() > 1.1) spinta = spinta.normalize().scale(1.1);
+            p.lookAt(EntityAnchorArgument.Anchor.EYES, c);
+            push(p, spinta);
+            Fx.put(l, CenereMod.ASH, p.position(), 14, 0.25, 0.01);
+            Fx.put(l, CenereMod.EMBER, p.position(), 2, 0.2, 0.02);
+            if (i >= 75) {
+                int j = i - 75;
                 if (j % 6 == 0 && j <= 54) {
                     boolean ultimo = j == 54;
                     p.swing(InteractionHand.MAIN_HAND, true);
@@ -261,7 +242,7 @@ final class Forms {
             }
         });
         // alla fine torni dove eri partito
-        Tasks.later(172, () -> {
+        Tasks.later(137, () -> {
             if (!p.isAlive() || p.hasDisconnected()) return;
             p.fallDistance = 0;
             p.teleportTo(partenza.x, partenza.y, partenza.z);
