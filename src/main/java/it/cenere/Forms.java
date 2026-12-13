@@ -23,9 +23,9 @@ import java.util.function.IntConsumer;
 
 final class Forms {
     static final String[] NAMES = {"Velo di Fuliggine", "Brace Dormiente", "Pioggia Grigia", "Vento del Cratere",
-            "Coltre Soffocante", "Tizzone Ardente", "Danza del Pulviscolo", "Eruzione Silente",
+            "Coltre Soffocante", "Scia di Cenere", "Danza del Pulviscolo", "Eruzione Silente",
             "Tempesta di Cenere", "Nube di Cenere"};
-    static final int[] COOLDOWNS = {60, 100, 80, 100, 140, 120, 120, 100, 500, 600};
+    static final int[] COOLDOWNS = {60, 100, 80, 100, 140, 400, 120, 100, 500, 600};
     private static final Set<UUID> GUARD = new HashSet<>();
 
     static void cast(ServerPlayer p, int form) {
@@ -35,7 +35,7 @@ final class Forms {
             case 2 -> pioggia(p);
             case 3 -> vento(p);
             case 4 -> coltre(p);
-            case 5 -> tizzone(p);
+            case 5 -> scia(p);
             case 6 -> danza(p);
             case 7 -> eruzione(p);
             case 8 -> tempesta(p);
@@ -188,23 +188,18 @@ final class Forms {
         });
     }
 
-    private static void tizzone(ServerPlayer p) {
-        ServerLevel l = p.serverLevel();
-        repeat(p, 8, 1, i -> Fx.put(l, CenereMod.EMBER, chest(p).add(0, 1, 0), 8, 0.2, 0.05));
-        Tasks.later(12, () -> {
-            if (!p.isAlive()) return;
-            p.swing(InteractionHand.MAIN_HAND, true);
-            Vec3 c = chest(p), f = p.getLookAngle().multiply(1, 0, 1).normalize();
-            for (int k = 0; k < 3; k++) Fx.arc(l, c, f, 2.4 + k * 0.2, Math.PI / 2, 3.4);
-            Vec3 impact = p.position().add(f.scale(2.5));
-            Fx.burst(l, impact.add(0, 0.3, 0));
-            Fx.ring(l, impact.add(0, 0.1, 0), 1.5, ParticleTypes.FLAME);
-            Fx.ring(l, impact.add(0, 0.1, 0), 2.6, CenereMod.EMBER);
-            Fx.sound(l, impact, SoundEvents.GENERIC_EXPLODE.value(), 0.8f, 0.8f);
-            for (LivingEntity t : around(p, impact, 2.5)) {
-                hit(p, t, 22);
-                t.igniteForSeconds(8);
-            }
+    private static void scia(ServerPlayer p) {
+        effect(p, MobEffects.MOVEMENT_SPEED, 200, 3);
+        Fx.sound(p.serverLevel(), chest(p), SoundEvents.BLAZE_SHOOT, 1f, 0.5f);
+        Fx.burst(p.serverLevel(), chest(p));
+        // 10 secondi di polvere che esce dal corpo e resta dietro
+        repeat(p, 200, 1, i -> {
+            ServerLevel l = p.serverLevel();
+            Vec3 dietro = chest(p).subtract(Vec3.directionFromRotation(0, p.getYRot()).scale(0.5));
+            Fx.put(l, CenereMod.ASH, dietro, 8, 0.3, 0.01);
+            Fx.put(l, CenereMod.ASH, p.position().add(0, 0.3, 0), 4, 0.2, 0.01);
+            if (i % 2 == 0) Fx.put(l, ParticleTypes.SMOKE, dietro, 6, 0.25, 0.01);
+            if (i % 4 == 0) Fx.put(l, CenereMod.EMBER, dietro, 2, 0.2, 0.02);
         });
     }
 
@@ -277,12 +272,12 @@ final class Forms {
         repeat(p, 120, 2, i -> {
             ServerLevel l = p.serverLevel();
             double r = Math.min(raggio, 2 + i);
-            for (int k = 0; k < 45; k++) {
+            for (int k = 0; k < 110; k++) {
                 double a = p.getRandom().nextDouble() * Math.PI * 2;
                 double d = Math.sqrt(p.getRandom().nextDouble()) * r;
                 Vec3 at = p.position().add(Math.cos(a) * d, 0.2 + p.getRandom().nextDouble() * 3, Math.sin(a) * d);
-                Fx.put(l, CenereMod.ASH, at, 2, 0.4, 0.01);
-                if (k % 3 == 0) Fx.put(l, ParticleTypes.LARGE_SMOKE, at, 1, 0.5, 0.01);
+                Fx.put(l, CenereMod.ASH, at, 3, 0.4, 0.01);
+                if (k % 2 == 0) Fx.put(l, ParticleTypes.LARGE_SMOKE, at, 1, 0.5, 0.01);
                 if (k % 9 == 0) Fx.put(l, CenereMod.EMBER, at, 1, 0.3, 0.02);
             }
             Fx.ring(l, p.position().add(0, 0.2, 0), r, CenereMod.EMBER);
@@ -291,6 +286,7 @@ final class Forms {
                     if (t.distanceToSqr(p) > r * r) continue;
                     t.hurt(p.damageSources().inFire(), 4);
                     t.igniteForSeconds(4);
+                    effect(t, MobEffects.MOVEMENT_SLOWDOWN, 40, 2);
                 }
             }
         });
