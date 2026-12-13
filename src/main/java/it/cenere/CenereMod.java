@@ -1,6 +1,7 @@
 package it.cenere;
 
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
@@ -41,6 +42,11 @@ public class CenereMod implements ModInitializer {
         LAST_SLASH.put(p.getUUID(), now);
         COMBO.put(p.getUUID(), combo);
         ServerLevel l = p.serverLevel();
+        AnimPayload anim = new AnimPayload(p.getId(), combo);
+        ServerPlayNetworking.send(p, anim);
+        for (ServerPlayer other : PlayerLookup.tracking(p)) {
+            if (other != p) ServerPlayNetworking.send(other, anim);
+        }
         Vec3 look = p.getLookAngle();
         Vec3 c = p.getEyePosition().add(0, -0.35, 0);
         // la lunghezza del vettore (1, 2 o 3) dice al client quale taglio disegnare
@@ -59,6 +65,7 @@ public class CenereMod implements ModInitializer {
         Registry.register(BuiltInRegistries.PARTICLE_TYPE, id("slash"), SLASH);
         PayloadTypeRegistry.playC2S().register(SlashPayload.TYPE, SlashPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(SlashPayload.TYPE, (payload, ctx) -> slash(ctx.player()));
+        PayloadTypeRegistry.playS2C().register(AnimPayload.TYPE, AnimPayload.CODEC);
         KATANA = Registry.register(BuiltInRegistries.ITEM, id("katana"), new KatanaItem(new Item.Properties()
                 .fireResistant().rarity(Rarity.EPIC)
                 .attributes(SwordItem.createAttributes(Tiers.NETHERITE, 5, -2.0F))));

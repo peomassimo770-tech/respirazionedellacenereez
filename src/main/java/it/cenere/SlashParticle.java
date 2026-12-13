@@ -23,7 +23,7 @@ class SlashParticle extends TextureSheetParticle {
         Vec3 side = forward.cross(new Vec3(0, 1, 0));
         side = side.lengthSqr() < 1.0E-4 ? new Vec3(1, 0, 0) : side.normalize();
         Vec3 up = side.cross(forward).normalize();
-        double roll = combo == 0 ? 0.45 : combo == 1 ? Math.PI - 0.45 : 1.45;
+        double roll = combo == 0 ? -0.6 : combo == 1 ? Math.PI + 0.6 : -1.5;
         axis = side.scale(Math.cos(roll)).add(up.scale(Math.sin(roll)));
         normal = forward.cross(axis).normalize();
         xd = yd = zd = 0;

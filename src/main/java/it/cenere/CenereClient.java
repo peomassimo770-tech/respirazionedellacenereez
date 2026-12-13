@@ -28,6 +28,12 @@ public class CenereClient implements ClientModInitializer {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> select(form));
         ParticleFactoryRegistry.getInstance().register(CenereMod.SLASH, s ->
                 (type, level, x, y, z, vx, vy, vz) -> new SlashParticle(level, x, y, z, vx, vy, vz, s));
+        ClientPlayNetworking.registerGlobalReceiver(AnimPayload.TYPE, (payload, ctx) -> {
+            if (ctx.client().level != null
+                    && ctx.client().level.getEntity(payload.entity()) instanceof net.minecraft.world.entity.LivingEntity e) {
+                Anim.start(e, payload.combo());
+            }
+        });
         ClientPreAttackCallback.EVENT.register((mc, player, clicks) -> {
             if (clicks > 0 && player.getMainHandItem().is(CenereMod.KATANA)) ClientPlayNetworking.send(new SlashPayload());
             return false;
