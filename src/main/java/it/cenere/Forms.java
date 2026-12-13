@@ -176,10 +176,11 @@ final class Forms {
         if (t == null) { p.getCooldowns().removeCooldown(CenereMod.KATANA); return; }
         Vec3 alto = t.position().add(0, 5, 0);
         Vec3 partenza = p.position();
-        effect(p, MobEffects.DAMAGE_RESISTANCE, 170, 2);
+        effect(p, MobEffects.DAMAGE_RESISTANCE, 190, 2);
         Fx.sound(p.serverLevel(), chest(t), SoundEvents.FIRECHARGE_USE, 1.2f, 0.5f);
         p.swing(InteractionHand.MAIN_HAND, true);
-        repeat(p, 155, 1, i -> {
+        double[] angolo = {0};
+        repeat(p, 170, 1, i -> {
             p.fallDistance = 0;
             if (!t.isAlive()) return;
             ServerLevel l = p.serverLevel();
@@ -211,25 +212,40 @@ final class Forms {
                     if (k % 9 == 0) Fx.put(l, CenereMod.EMBER, at, 1, 0.02, 0);
                 }
             }
-            // 4) corri sotto la cupola, le ceneri ti sollevano, poi giri e colpisci
-            Vec3 sotto = new Vec3(c.x + 3.3, partenza.y, c.z);
-            if (i >= 60 && i < 80) {
-                Vec3 pos = partenza.lerp(sotto, (i - 59) / 20.0);
-                muovi(p, pos, c);
-                Fx.put(l, CenereMod.ASH, pos.add(0, 0.1, 0), 10, 0.3, 0.02);
-                if (i % 3 == 0) Fx.sound(l, pos, SoundEvents.SAND_STEP, 1f, 0.8f);
-            } else if (i >= 80 && i < 95) {
-                Vec3 pos = sotto.lerp(c.add(3.3, -1, 0), (i - 79) / 15.0);
-                muovi(p, pos, c);
-                Fx.vortex(l, new Vec3(pos.x, partenza.y, pos.z), 0.3, Math.max(0.2, pos.y - partenza.y), i * 0.9);
-                Fx.put(l, CenereMod.ASH, pos, 25, 0.3, 0.02);
-                Fx.put(l, CenereMod.EMBER, pos, 4, 0.2, 0.02);
-            } else if (i >= 95) {
-                int j = i - 95;
-                double a = j * 0.21;
-                Vec3 pos = c.add(Math.cos(a) * 3.3, -1 + Math.sin(a * 2) * 0.8, Math.sin(a) * 3.3);
-                muovi(p, pos, c);
-                Fx.put(l, CenereMod.ASH, pos, 8, 0.25, 0.01);
+            // 4) corri fino a poca distanza, le ceneri ti sollevano, poi giri e colpisci
+            Vec3 verso = new Vec3(partenza.x - c.x, 0, partenza.z - c.z);
+            verso = verso.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : verso.normalize();
+            if (i >= 60 && i < 90) {
+                Vec3 meta = new Vec3(c.x + verso.x * 4.5, p.getY(), c.z + verso.z * 4.5);
+                Vec3 manca = meta.subtract(p.position());
+                if (manca.horizontalDistance() > 0.4 && verso.dot(manca) < 0) {
+                    Vec3 passo = manca.normalize().scale(Math.min(0.75, manca.length() / (90 - i) * 1.6));
+                    boolean ostacolo = !l.noCollision(p, p.getBoundingBox().move(passo.x, 0.05, passo.z));
+                    p.setSprinting(true);
+                    p.lookAt(EntityAnchorArgument.Anchor.EYES, new Vec3(c.x, p.getEyeY(), c.z));
+                    push(p, new Vec3(passo.x, ostacolo ? 0.45 : p.onGround() ? -0.08 : -0.3, passo.z));
+                    Fx.put(l, CenereMod.ASH, p.position().add(0, 0.1, 0), 10, 0.3, 0.02);
+                    if (i % 3 == 0) Fx.sound(l, p.position(), SoundEvents.SAND_STEP, 1f, 0.8f);
+                }
+            } else if (i >= 90 && i < 108) {
+                p.setSprinting(false);
+                Vec3 meta = c.add(verso.x * 3.3, -1, verso.z * 3.3);
+                p.lookAt(EntityAnchorArgument.Anchor.EYES, c);
+                push(p, meta.subtract(p.position()).scale(0.22));
+                double altezza = Math.max(0.2, p.getY() - partenza.y);
+                Fx.vortex(l, new Vec3(p.getX(), p.getY() - altezza, p.getZ()), 0.3, altezza, i * 0.9);
+                Fx.put(l, CenereMod.ASH, p.position(), 25, 0.3, 0.02);
+                Fx.put(l, CenereMod.EMBER, p.position(), 4, 0.2, 0.02);
+            } else if (i >= 108) {
+                int j = i - 108;
+                double a = Math.atan2(verso.z, verso.x) + j * 0.17;
+                // l'angolo di partenza resta quello da cui sei salito
+                if (j == 0) angolo[0] = a;
+                a = angolo[0] + j * 0.17;
+                Vec3 pos = c.add(Math.cos(a) * 3.3, -1 + Math.sin(j * 0.34) * 0.8, Math.sin(a) * 3.3);
+                p.lookAt(EntityAnchorArgument.Anchor.EYES, c);
+                push(p, pos.subtract(p.position()).scale(0.6));
+                Fx.put(l, CenereMod.ASH, p.position(), 8, 0.25, 0.01);
                 if (j % 6 == 0 && j <= 54) {
                     boolean ultimo = j == 54;
                     p.swing(InteractionHand.MAIN_HAND, true);
@@ -245,7 +261,7 @@ final class Forms {
             }
         });
         // alla fine torni dove eri partito
-        Tasks.later(157, () -> {
+        Tasks.later(172, () -> {
             if (!p.isAlive() || p.hasDisconnected()) return;
             p.fallDistance = 0;
             p.teleportTo(partenza.x, partenza.y, partenza.z);
