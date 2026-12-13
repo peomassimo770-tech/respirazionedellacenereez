@@ -1,6 +1,7 @@
 package it.cenere;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.event.client.player.ClientPreAttackCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -25,6 +26,12 @@ public class CenereClient implements ClientModInitializer {
             while (next.consumeClick()) select(form + 1);
         });
         ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> select(form));
+        ParticleFactoryRegistry.getInstance().register(CenereMod.SLASH, s ->
+                (type, level, x, y, z, vx, vy, vz) -> new SlashParticle(level, x, y, z, vx, vy, vz, s));
+        ClientPreAttackCallback.EVENT.register((mc, player, clicks) -> {
+            if (clicks > 0 && player.getMainHandItem().is(CenereMod.KATANA)) ClientPlayNetworking.send(new SlashPayload());
+            return false;
+        });
         ParticleFactoryRegistry.getInstance().register(CenereMod.EMBER, s -> factory(s, true));
         ParticleFactoryRegistry.getInstance().register(CenereMod.ASH, s -> factory(s, false));
         HudRenderCallback.EVENT.register((g, delta) -> CenereHud.render(g));
