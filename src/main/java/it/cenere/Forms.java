@@ -175,9 +175,12 @@ final class Forms {
         LivingEntity t = aim(p, 20);
         if (t == null) { p.getCooldowns().removeCooldown(CenereMod.KATANA); return; }
         Vec3 alto = t.position().add(0, 5, 0);
+        Vec3 partenza = p.position();
+        effect(p, MobEffects.DAMAGE_RESISTANCE, 130, 2);
         Fx.sound(p.serverLevel(), chest(t), SoundEvents.FIRECHARGE_USE, 1.2f, 0.5f);
         p.swing(InteractionHand.MAIN_HAND, true);
-        repeat(p, 75, 1, i -> {
+        repeat(p, 120, 1, i -> {
+            p.fallDistance = 0;
             if (!t.isAlive()) return;
             ServerLevel l = p.serverLevel();
             Vec3 c = t.position().add(0, t.getBbHeight() / 2, 0);
@@ -208,13 +211,34 @@ final class Forms {
                     if (k % 9 == 0) Fx.put(l, CenereMod.EMBER, at, 1, 0.02, 0);
                 }
             }
-            // 4) esplosione
-            if (i == 74) {
-                Fx.burst(l, c);
-                Fx.put(l, ParticleTypes.EXPLOSION_EMITTER, c, 1, 0, 0);
-                Fx.sound(l, c, SoundEvents.GENERIC_EXPLODE.value(), 1.4f, 0.7f);
-                hit(p, t, 24);
+            // 4) giri intorno alla cupola e colpisci
+            if (i >= 60) {
+                double a = (i - 60) * 0.21;
+                Vec3 pos = c.add(Math.cos(a) * 3.3, -1 + Math.sin(a * 2) * 0.8, Math.sin(a) * 3.3);
+                float yaw = (float) Math.toDegrees(Math.atan2(c.z - pos.z, c.x - pos.x)) - 90f;
+                if (l.noCollision(p, p.getBoundingBox().move(pos.subtract(p.position())))) {
+                    Fx.line(l, chest(p), pos.add(0, 1, 0));
+                    p.teleportTo(l, pos.x, pos.y, pos.z, yaw, 10f);
+                }
+                if (i % 6 == 0) {
+                    boolean ultimo = i == 114;
+                    p.swing(InteractionHand.MAIN_HAND, true);
+                    Fx.arc(l, c, c.subtract(pos), 2.2, (i / 6 % 2 == 0 ? 0.8 : -0.8), ultimo ? 4.5 : 3.0);
+                    Fx.line(l, pos.add(0, 1, 0), c);
+                    Fx.put(l, CenereMod.EMBER, c, 20, 0.4, 0.25);
+                    hit(p, t, ultimo ? 8 : 3);
+                    if (ultimo) {
+                        Fx.burst(l, c);
+                        Fx.sound(l, c, SoundEvents.ANVIL_LAND, 0.8f, 1.5f);
+                    }
+                }
             }
+        });
+        // alla fine torni dove eri partito
+        Tasks.later(122, () -> {
+            if (!p.isAlive() || p.hasDisconnected()) return;
+            p.fallDistance = 0;
+            p.teleportTo(partenza.x, partenza.y, partenza.z);
         });
     }
 
