@@ -23,9 +23,9 @@ import java.util.function.IntConsumer;
 
 final class Forms {
     static final String[] NAMES = {"Velo di Fuliggine", "Brace Dormiente", "Pioggia Grigia", "Vento del Cratere",
-            "Cupola di Cenere", "Scia di Cenere", "Danza del Pulviscolo", "Eruzione Silente",
+            "Cupola di Cenere", "Scia di Cenere", "Miraggio di Cenere", "Eruzione Silente",
             "Tempesta di Cenere", "Nube di Cenere"};
-    static final int[] COOLDOWNS = {60, 100, 80, 100, 240, 400, 120, 100, 500, 600};
+    static final int[] COOLDOWNS = {60, 100, 80, 100, 240, 400, 200, 100, 500, 600};
     private static final Set<UUID> GUARD = new HashSet<>();
 
     static void cast(ServerPlayer p, int form) {
@@ -36,7 +36,7 @@ final class Forms {
             case 3 -> vento(p);
             case 4 -> cupola(p);
             case 5 -> scia(p);
-            case 6 -> danza(p);
+            case 6 -> miraggio(p);
             case 7 -> eruzione(p);
             case 8 -> tempesta(p);
             default -> nube(p);
@@ -176,10 +176,10 @@ final class Forms {
         if (t == null) { p.getCooldowns().removeCooldown(CenereMod.KATANA); return; }
         Vec3 alto = t.position().add(0, 5, 0);
         Vec3 partenza = p.position();
-        effect(p, MobEffects.DAMAGE_RESISTANCE, 130, 2);
+        effect(p, MobEffects.DAMAGE_RESISTANCE, 170, 2);
         Fx.sound(p.serverLevel(), chest(t), SoundEvents.FIRECHARGE_USE, 1.2f, 0.5f);
         p.swing(InteractionHand.MAIN_HAND, true);
-        repeat(p, 120, 1, i -> {
+        repeat(p, 155, 1, i -> {
             p.fallDistance = 0;
             if (!t.isAlive()) return;
             ServerLevel l = p.serverLevel();
@@ -211,19 +211,29 @@ final class Forms {
                     if (k % 9 == 0) Fx.put(l, CenereMod.EMBER, at, 1, 0.02, 0);
                 }
             }
-            // 4) giri intorno alla cupola e colpisci
-            if (i >= 60) {
-                double a = (i - 60) * 0.21;
+            // 4) corri sotto la cupola, le ceneri ti sollevano, poi giri e colpisci
+            Vec3 sotto = new Vec3(c.x + 3.3, partenza.y, c.z);
+            if (i >= 60 && i < 80) {
+                Vec3 pos = partenza.lerp(sotto, (i - 59) / 20.0);
+                muovi(p, pos, c);
+                Fx.put(l, CenereMod.ASH, pos.add(0, 0.1, 0), 10, 0.3, 0.02);
+                if (i % 3 == 0) Fx.sound(l, pos, SoundEvents.SAND_STEP, 1f, 0.8f);
+            } else if (i >= 80 && i < 95) {
+                Vec3 pos = sotto.lerp(c.add(3.3, -1, 0), (i - 79) / 15.0);
+                muovi(p, pos, c);
+                Fx.vortex(l, new Vec3(pos.x, partenza.y, pos.z), 0.3, Math.max(0.2, pos.y - partenza.y), i * 0.9);
+                Fx.put(l, CenereMod.ASH, pos, 25, 0.3, 0.02);
+                Fx.put(l, CenereMod.EMBER, pos, 4, 0.2, 0.02);
+            } else if (i >= 95) {
+                int j = i - 95;
+                double a = j * 0.21;
                 Vec3 pos = c.add(Math.cos(a) * 3.3, -1 + Math.sin(a * 2) * 0.8, Math.sin(a) * 3.3);
-                float yaw = (float) Math.toDegrees(Math.atan2(c.z - pos.z, c.x - pos.x)) - 90f;
-                if (l.noCollision(p, p.getBoundingBox().move(pos.subtract(p.position())))) {
-                    Fx.line(l, chest(p), pos.add(0, 1, 0));
-                    p.teleportTo(l, pos.x, pos.y, pos.z, yaw, 10f);
-                }
-                if (i % 6 == 0) {
-                    boolean ultimo = i == 114;
+                muovi(p, pos, c);
+                Fx.put(l, CenereMod.ASH, pos, 8, 0.25, 0.01);
+                if (j % 6 == 0 && j <= 54) {
+                    boolean ultimo = j == 54;
                     p.swing(InteractionHand.MAIN_HAND, true);
-                    Fx.arc(l, c, c.subtract(pos), 2.2, (i / 6 % 2 == 0 ? 0.8 : -0.8), ultimo ? 4.5 : 3.0);
+                    Fx.arc(l, c, c.subtract(pos), 2.2, (j / 6 % 2 == 0 ? 0.8 : -0.8), ultimo ? 4.5 : 3.0);
                     Fx.line(l, pos.add(0, 1, 0), c);
                     Fx.put(l, CenereMod.EMBER, c, 20, 0.4, 0.25);
                     hit(p, t, ultimo ? 8 : 3);
@@ -235,7 +245,7 @@ final class Forms {
             }
         });
         // alla fine torni dove eri partito
-        Tasks.later(122, () -> {
+        Tasks.later(157, () -> {
             if (!p.isAlive() || p.hasDisconnected()) return;
             p.fallDistance = 0;
             p.teleportTo(partenza.x, partenza.y, partenza.z);
@@ -257,18 +267,41 @@ final class Forms {
         });
     }
 
-    private static void danza(ServerPlayer p) {
-        effect(p, MobEffects.DAMAGE_RESISTANCE, 50, 3);
-        repeat(p, 7, 6, i -> {
+    private static void muovi(ServerPlayer p, Vec3 pos, Vec3 guarda) {
+        ServerLevel l = p.serverLevel();
+        if (!l.noCollision(p, p.getBoundingBox().move(pos.subtract(p.position())))) return;
+        float yaw = (float) Math.toDegrees(Math.atan2(guarda.z - pos.z, guarda.x - pos.x)) - 90f;
+        p.teleportTo(l, pos.x, pos.y, pos.z, yaw, 10f);
+    }
+
+    private static void miraggio(ServerPlayer p) {
+        LivingEntity t = aim(p, 14);
+        if (t == null) { p.getCooldowns().removeCooldown(CenereMod.KATANA); return; }
+        double inizio = Math.atan2(p.getZ() - t.getZ(), p.getX() - t.getX());
+        effect(p, MobEffects.DAMAGE_RESISTANCE, 80, 3);
+        effect(t, MobEffects.MOVEMENT_SLOWDOWN, 64, 6);
+        effect(t, MobEffects.CONFUSION, 120, 0);
+        repeat(p, 61, 1, i -> {
+            if (!t.isAlive()) return;
             ServerLevel l = p.serverLevel();
-            Vec3 from = chest(p);
-            Vec3 f = Vec3.directionFromRotation(0, p.getYRot());
-            double side = i % 2 == 0 ? 1 : -1;
-            Vec3 to = p.position().add(new Vec3(-f.z, 0, f.x).scale(side * (2 + p.getRandom().nextDouble())))
-                    .add(f.scale(p.getRandom().nextDouble() * 2 - 0.8));
-            Fx.put(l, CenereMod.ASH, from, 30, 0.4, 0.02);
-            if (tp(p, to)) Fx.line(l, from, chest(p));
-            for (LivingEntity t : around(p, chest(p), 2.5)) hit(p, t, 4);
+            Vec3 c = t.position();
+            double a = inizio + i * 0.26;
+            for (int k = 0; k < 3; k++) {
+                double q = a + k * Math.PI * 2 / 3;
+                Vec3 pos = c.add(Math.cos(q) * 3, 0, Math.sin(q) * 3);
+                if (k == 0) muovi(p, pos, c);
+                else Fx.clone(l, pos, c.subtract(pos), i);
+                Fx.put(l, CenereMod.ASH, pos.add(0, 0.2, 0), 3, 0.2, 0.01);
+            }
+            if (i % 15 == 0) Fx.sound(l, c, SoundEvents.PLAYER_ATTACK_SWEEP, 0.7f, 1.5f);
+            if (i == 60) {
+                p.swing(InteractionHand.MAIN_HAND, true);
+                Fx.arc(l, chest(t), t.position().subtract(p.position()), 2.2, Math.PI / 2, 3.6);
+                Fx.burst(l, chest(t));
+                hit(p, t, 14);
+                t.setDeltaMovement(0, 0.75, 0);
+                t.hurtMarked = true;
+            }
         });
     }
 

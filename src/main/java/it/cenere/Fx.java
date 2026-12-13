@@ -41,6 +41,27 @@ final class Fx {
         sound(l, center, SoundEvents.PLAYER_ATTACK_SWEEP, 1f, 0.7f);
     }
 
+    private static final ParticleOptions OMBRA =
+            new DustColorTransitionOptions(new Vector3f(0.3f, 0.27f, 0.26f), new Vector3f(0.12f, 0.1f, 0.1f), 0.8f);
+
+    /** Sagoma di cenere che imita il personaggio, lama compresa. */
+    static void clone(ServerLevel l, Vec3 piedi, Vec3 guarda, int passo) {
+        Vec3 f = new Vec3(guarda.x, 0, guarda.z).normalize(), lato = new Vec3(-f.z, 0, f.x);
+        double falcata = Math.sin(passo * 0.9) * 0.3;
+        for (int i = 0; i <= 5; i++) {
+            double q = i / 5.0;
+            for (int s = -1; s <= 1; s += 2) {
+                // gambe, busto e braccia
+                put(l, OMBRA, piedi.add(lato.scale(s * 0.13)).add(f.scale(s * falcata * (1 - q))).add(0, q * 0.75, 0), 1, 0.02, 0);
+                put(l, OMBRA, piedi.add(lato.scale(s * 0.18)).add(0, 0.75 + q * 0.7, 0), 1, 0.04, 0);
+                put(l, OMBRA, piedi.add(lato.scale(s * 0.38)).add(0, 1.4 - q * 0.65, 0), 1, 0.02, 0);
+            }
+            // lama
+            put(l, FIRE_EDGE, piedi.add(lato.scale(0.4)).add(f.scale(q * 1.1)).add(0, 0.75 + q * 0.35, 0), 1, 0, 0);
+        }
+        put(l, OMBRA, piedi.add(0, 1.7, 0), 14, 0.13, 0);
+    }
+
     static void ring(ServerLevel l, Vec3 center, double radius, ParticleOptions p) {
         for (int i = 0; i < 40; i++) {
             double a = Math.PI * 2 * i / 40;
